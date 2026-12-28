@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Paws & Purrs — Dog vs Cat</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:linear-gradient(160deg,#172b4d,#253e5b); color:#fff; font-family:system-ui, sans-serif; display:flex; justify-content:center; padding:16px; }
+  .game { width:min(760px,100%); text-align:center; }
+  h1 { margin:4px 0 2px; font-size:clamp(25px,5vw,38px); }
+  .sub { margin:0 0 12px; color:#c9d9ec; font-size:14px; }
+  .hud { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .pill { background:#ffffff18; border:1px solid #ffffff2b; padding:8px 13px; border-radius:14px; font-weight:700; }
+  canvas { width:100%; height:auto; display:block; background:#9bdc91; border:4px solid #e8f4d8; border-radius:18px; box-shadow:0 12px 30px #0005; touch-action:none; }
+  .controls { display:flex; align-items:center; justify-content:center; gap:18px; margin:14px auto 4px; }
+  .pad { display:grid; grid-template-columns:repeat(3,54px); grid-template-rows:repeat(2,48px); gap:5px; }
+  button { border:0; border-radius:13px; background:#ffd166; color:#392b13; font-weight:900; font-size:20px; box-shadow:0 4px 0 #c18e2e; cursor:pointer; touch-action: manipulation; }
+  button:active { transform:translateY(2px); box-shadow:0 2px 0 #c18e2e; }
+  .pad button { font-size:22px; }
+  .pad .empty { visibility:hidden; }
+  #restart { padding:12px 18px; font-size:15px; }
+  .help { color:#d7e5f4; font-size:13px; line-height:1.5; margin:10px auto; max-width:580px; }
+  #message { min-height:25px; margin:7px 0; font-weight:700; color:#ffe08a; }
+</style>
+</head>
+<body>
+<main class="game">
+  <h1>🐶 Paws & Purrs 🐱</h1>
+  <p class="sub">A playful chase through five fun levels!</p>
+  <div class="hud">
+    <div class="pill" id="level">Level 1 / 5</div>
+    <div class="pill" id="score">Cats caught: 0</div>
+    <div class="pill" id="time">Time: 0s</div>
+  </div>
+  <canvas id="board" width="720" height="460" aria-label="Dog chasing cat game"></canvas>
+  <div id="message">Catch the cat to unlock the next level!</div>
+  <div class="controls">
+    <div class="pad" aria-label="Movement controls">
+      <button class="empty"> </button><button data-dir="up">▲</button><button class="empty"> </button>
+      <button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button>
+    </div>
+    <button id="restart">↻ Restart</button>
+  </div>
+  <p class="help">Move with the arrow keys or WASD, or use the on-screen arrows. Guide the dog around trees, ponds and rocks. The cat gets quicker in each level!</p>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('board'), ctx = canvas.getContext('2d');
+  const W=canvas.width, H=canvas.height, levelEl=document.getElementById('level');
+  const scoreEl=document.getElementById('score'), timeEl=document.getElementById('time'), msg=document.getElementById('message');
+  const levels = [
+    {speed:1.05, obstacles:[]},
+    {speed:1.25, obstacles:[{x:210,y:120,w:78,h:78,t:'tree'},{x:455,y:270,w:92,h:65,t:'pond'}]},
+    {speed:1.45, obstacles:[{x:170,y:90,w:82,h:82,t:'tree'},{x:390,y:210,w:100,h:68,t:'pond'},{x:550,y:80,w:55,h:55,t:'rock'}]},
+    {speed:1.65, obstacles:[{x:130,y:120,w:90,h:90,t:'tree'},{x:320,y:60,w:95,h:65,t:'pond'},{x:490,y:250,w:100,h:75,t:'pond'},{x:250,y:330,w:58,h:58,t:'rock'}]},
+    {speed:1.9, obstacles:[{x:115,y:75,w:90,h:90,t:'tree'},{x:285,y:185,w:105,h:70,t:'pond'},{x:500,y:65,w:95,h:70,t:'pond'},{x:510,y:325,w:70,h:70,t:'tree'},{x:180,y:330,w:60,h:60,t:'rock'}]}
+  ];
+  let level=0, total=0, dog, cat, keys={}, started=Date.now(), elapsed=0, caught=false, won=false, last=0;
+  const dirs={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]};
+  function resetLevel(){
+    dog={x:70,y:390,r:19}; cat={x:630,y:70,r:17,dx:-1,dy:1};
+    caught=false; started=Date.now(); msg.textContent=`Level ${level+1}: Catch the cat!`;
+    updateHud();
+  }
+  function updateHud(){
+    levelEl.textContent=`Level ${level+1} / ${levels.length}`;
+    scoreEl.textContent=`Cats caught: ${total}`;
+  }
+  function collides(x,y,r){
+    return levels[level].obstacles.some(o=>{
+      const nx=Math.max(o.x,Math.min(x,o.x+o.w)), ny=Math.max(o.y,Math.min(y,o.y+o.h));
+      return (x-nx)**2+(y-ny)**2 < (r+3)**2;
+    });
+  }
+  function moveDog(dx,dy){
+    const speed=3.3;
+    let nx=Math.max(22,Math.min(W-22,dog.x+dx*speed));
+    if(!collides(nx,dog.y,dog.r)) dog.x=nx;
+    let ny=Math.max(22,Math.min(H-22,dog.y+dy*speed));
+    if(!collides(dog.x,ny,dog.r)) dog.y=ny;
+  }
+  function moveCat(){
+    const dx=dog.x-cat.x, dy=dog.y-cat.y, d=Math.hypot(dx,dy)||1;
+    // The cat flees, with a little wandering so the chase stays playful.
+    let vx=-dx/d*levels[level].speed + Math.sin(Date.now()/430)*0.38;
+    let vy=-dy/d*levels[level].speed + Math.cos(Date.now()/510)*0.38;
+    const mag=Math.hypot(vx,vy)||1; vx=vx/mag*levels[level].speed; vy=vy/mag*levels[level].speed;
+    let nx=cat.x+vx, ny=cat.y+vy;
+    if(nx<22||nx>W-22||collides(nx,cat.y,cat.r)) vx=-vx;
+    if(ny<22||ny>H-22||collides(cat.x,ny,cat.r)) vy=-vy;
+    cat.x=Math.max(22,Math.min(W-22,cat.x+vx));
+    cat.y=Math.max(22,Math.min(H-22,cat.y+vy));
+  }
+  function drawObstacle(o){
+    if(o.t==='pond'){
+      ctx.fillStyle='#48a9d6'; ctx.beginPath(); ctx.ellipse(o.x+o.w/2,o.y+o.h/2,o.w/2,o.h/2,0,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle='#b9edff'; ctx.lineWidth=4; ctx.beginPath(); ctx.ellipse(o.x+o.w/2,o.y+o.h/2,o.w/3,o.h/3,0,0,Math.PI*2); ctx.stroke();
+    } else if(o.t==='tree'){
+      ctx.fillStyle='#8b5a35'; ctx.fillRect(o.x+o.w*.4,o.y+o.h*.55,o.w*.2,o.h*.42);
+      ctx.fillStyle='#287c45'; ctx.beginPath(); ctx.arc(o.x+o.w/2,o.y+o.h*.42,o.w*.48,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#43a65d'; ctx.beginPath(); ctx.arc(o.x+o.w*.35,o.y+o.h*.3,o.w*.25,0,Math.PI*2); ctx.fill();
+    } else {
+      ctx.fillStyle='#7e8992'; ctx.beginPath(); ctx.ellipse(o.x+o.w/2,o.y+o.h/2,o.w/2,o.h/2,0,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#b7c1c7'; ctx.beginPath(); ctx.ellipse(o.x+o.w*.38,o.y+o.h*.32,o.w*.18,o.h*.12,-.4,0,Math.PI*2); ctx.fill();
+    }
+  }
+  function character(x,y,emoji,size){
+    ctx.font=`${size}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(emoji,x,y);
+  }
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle='#9bdc91'; ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle='#85c77d'; ctx.lineWidth=2;
+    for(let x=25;x<W;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+    for(let y=25;y<H;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+    levels[level].obstacles.forEach(drawObstacle);
+    // soft character shadows
+    ctx.fillStyle='#315b3b55'; ctx.beginPath();ctx.ellipse(dog.x,dog.y+13,20,7,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.ellipse(cat.x,cat.y+12,18,6,0,0,Math.PI*2);ctx.fill();
+    character(cat.x,cat.y,'🐱',39); character(dog.x,dog.y,'🐶',43);
+  }
+  function loop(ts){
+    if(!last) last=ts;
+    const dt=Math.min(2,(ts-last)/16.67); last=ts;
+    if(!caught&&!won){
+      let dx=0,dy=0;
+      if(keys.ArrowUp||keys.w||keys.W)dy-=1;
+      if(keys.ArrowDown||keys.s||keys.S)dy+=1;
+      if(keys.ArrowLeft||keys.a||keys.A)dx-=1;
+      if(keys.ArrowRight||keys.d||keys.D)dx+=1;
+      if(dx&&dy){dx*=.707;dy*=.707;}
+      for(let i=0;i<dt;i++) moveDog(dx,dy);
+      moveCat();
+      elapsed=Math.floor((Date.now()-started)/1000);
+      timeEl.textContent=`Time: ${elapsed}s`;
+      if(Math.hypot(dog.x-cat.x,dog.y-cat.y)<dog.r+cat.r-4){
+        caught=true; total++; updateHud();
+        if(level===levels.length-1){won=true;msg.textContent='🏆 Amazing! You completed all 5 levels!';}
+        else {msg.textContent=`🎉 Cat caught! Level ${level+1} complete — get ready!`;setTimeout(()=>{if(caught&&!won){level++;resetLevel();}},1300);}
+      }
+    }
+    draw(); requestAnimationFrame(loop);
+  }
+  window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();keys[e.key]=true;});
+  window.addEventListener('keyup',e=>keys[e.key]=false);
+  document.querySelectorAll('[data-dir]').forEach(btn=>{
+    const dir=dirs[btn.dataset.dir], down=e=>{e.preventDefault();keys[({up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'})[btn.dataset.dir]]=true;};
+    const up=e=>{e.preventDefault();keys[({up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'})[btn.dataset.dir]]=false;};
+    btn.addEventListener('pointerdown',down); btn.addEventListener('pointerup',up); btn.addEventListener('pointerleave',up); btn.addEventListener('pointercancel',up);
+  });
+  document.getElementById('restart').addEventListener('click',()=>{level=0;total=0;won=false;keys={};resetLevel();});
+  resetLevel(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
